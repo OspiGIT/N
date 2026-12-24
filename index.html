@@ -375,12 +375,12 @@ const salvaCelle=()=>{try{localStorage.setItem('nav-velox',JSON.stringify(celle)
 const salvaZone=()=>{try{localStorage.setItem('nav-zone',JSON.stringify(zone))}catch{}};
 const cella=(y,x)=>Math.floor(y/PASSO)+'_'+Math.floor(x/PASSO);
 async function overpass(q){let err;for(const [i,u] of [SRV[0],SRV[0],SRV[1],SRV[0]].entries()){if(i)await new Promise(ok=>setTimeout(ok,1500*i));
-  try{const c=new AbortController,t=setTimeout(()=>c.abort(),30000),x=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal}).finally(()=>clearTimeout(t));
+  try{const c=new AbortController,t=setTimeout(()=>c.abort(),20000),x=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal}).finally(()=>clearTimeout(t));
    if(x.ok){const j=await x.json();if(Array.isArray(j.elements)&&!/runtime error/i.test(j.remark||''))return j.elements}err=Error('stato '+x.status)}catch(e){err=e}}
  throw err}
 let coda=Promise.resolve();
 function scarica(ids){const f=async()=>{const m=ids.filter(k=>!(celle[k]?.t>Date.now()-MESE));
-  for(let i=0;i<m.length;i+=30){const g=m.slice(i,i+30),bb=g.map(k=>{const [a,b]=k.split('_').map(Number);return'('+[a*PASSO,b*PASSO,(a+1)*PASSO,(b+1)*PASSO].map(v=>v.toFixed(3)).join()+')'});
+  for(let i=0;i<m.length;i+=15){const g=m.slice(i,i+15),bb=g.map(k=>{const [a,b]=k.split('_').map(Number);return'('+[a*PASSO,b*PASSO,(a+1)*PASSO,(b+1)*PASSO].map(v=>v.toFixed(3)).join()+')'});
    const el=await overpass('[out:json][timeout:25];('+bb.map(b=>'node[highway=speed_camera]'+b+';').join('')+');out;('+bb.map(b=>'rel[type=enforcement][enforcement~"maxspeed|average_speed"]'+b+';').join('')+');out geom;');
    for(const k of g)celle[k]={t:Date.now(),n:[],r:[]};
    for(const e of el){const t=e.tags||{},v=parseInt(t.maxspeed)||0;
@@ -395,7 +395,7 @@ function zoneSu(r){return zone.flatMap((z,i)=>{const q=project(r,z.p);if(q.d>60|
  return[{v:'zona',z,at:q.at,p:z.p,max:0,name:f?'Controlli frequenti':'Controllo segnato',desc:'Segnato da te '+(f?'in '+z.g1.length+' giorni diversi':'il '+z.g1[0])}]})}
 async function loadVelox(r){
  if(!cfg.velox)return[];
- const ids=[...new Set(r.pts.map(p=>cella(p[0],p[1])))];await scarica(ids.slice(0,90));
+ const ids=[...new Set(r.pts.map(p=>cella(p[0],p[1])))];let manca=ids.length>120;try{await scarica(ids.slice(0,120))}catch(e){if(!ids.some(k=>celle[k]))throw e;manca=ids.some(k=>!celle[k])}
  const N=new Map,Q=new Map;for(const k of ids){const c=celle[k];if(!c)continue;for(const n of c.n)N.set(n[0],n);for(const x of c.r)Q.set(x[0],x)}
  const out=[],rel=new Map;
  const lungo=(p,d=70)=>{if(!p)return null;const q=project(r,p);return q.d<=d?q:null};
@@ -407,7 +407,7 @@ async function loadVelox(r){
   if(!x&&g>=0){const q=project(r,[la,lo]),s=scarto(g,versoIn(r,q));if(s>50&&s<130)continue} /* strada trasversale */
   metti([la,lo],v||x?.v||0)}
  for(const [id,x] of rel)if(x.ok&&x.d&&!N.has(id))metti([x.d[1],x.d[2]],x.v);
- return out.sort((a,b)=>a.at-b.at)}
+ out.sort((a,b)=>a.at-b.at);out.manca=manca;return out}
 const tuttiVx=()=>cfg.velox&&routes[sel]?[...(velox||[]),...zoneSu(nav?.r||routes[sel])].sort((a,b)=>a.at-b.at):[];
 const limite=v=>el('span',v,'lim');
 
@@ -432,7 +432,8 @@ function drawInc(){
  const vx=tuttiVx();
  for(const x of vx){const e=badgeVx(x,'button');let del=null;if(x.z){del=el('button','Rimuovi');del.onclick=()=>{zone=zone.filter(z=>z!==x.z);salvaZone();drawInc();if(nav)tacche()}}segna(x,e,x.desc+(x.max?', limite '+x.max+' km/h':''),del)}
  box.append(el('h2','Sul percorso'));const nota=t=>box.append(el('p',t,'nota'));
- if(cfg.velox&&velox===null)nota('Autovelox: archivio non raggiungibile ora. Il percorso potrebbe averne.');
+ if(cfg.velox&&velox===null)nota('Autovelox: archivio occupato, riprovo da solo. Il percorso potrebbe averne.');
+ if(cfg.velox&&velox?.manca)nota('Autovelox: elenco parziale per questo percorso.');
  if(cfg.velox&&velox===undefined)nota('Cerco gli autovelox…');
  for(const x of vx){const d=el('div',null,'inc');d.append(badgeVx(x),el('b',x.name+(x.max?' · limite '+x.max:'')),el('small',x.desc+' · a '+km(x.at)+' dalla partenza'));box.append(d)}
  if(!cfg.key)return nota('Traffico e incidenti non attivi: inserisci la chiave TomTom nelle Opzioni.');
@@ -453,7 +454,9 @@ function autoUI(){const a=auto();$('cars').replaceChildren(...[...Object.keys(CA
  $('cardet').textContent=(CARS[cfg.car]?CARS[cfg.car].d+' · ':'')+a.cons.toLocaleString('it')+(a.fuel==='x'?' per 100 km':' l/100 km')}
 async function pick(i){sel=i;incidents=[];velox=cfg.velox?undefined:[];const my=++job;draw();cards();drawInc();cercaVelox(routes[i],()=>my===job||nav?.r===routes[i]);
  try{const v=await loadIncidents(routes[i]);if(my!==job)return;incidents=v}catch{if(my!==job)return;incidents=null}drawInc()}
-async function cercaVelox(r,vale){try{const v=await loadVelox(r);if(!vale())return;velox=v}catch{if(!vale())return;velox=null}drawInc();if(nav)tacche()}
+async function cercaVelox(r,vale,giro=0){let v;try{v=await loadVelox(r)}catch{v=null}if(!vale()||!cfg.velox)return;const prima=velox;velox=v;
+ if(prima!==null||v!==null){drawInc();if(nav)tacche()}
+ if((!v||v.manca)&&giro<12)setTimeout(()=>{if(vale()&&cfg.velox)cercaVelox(r,vale,giro+1)},20000+giro*10000)}
 async function plan(){
  const my=++job;routes=[];incidents=[];velox=[];draw();cards();drawInc();$('choices').replaceChildren();$('sheet').classList.remove('mini');
  try{const a=await resolve('from',from,my);if(my!==job)return;from=a;
