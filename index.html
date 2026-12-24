@@ -16,6 +16,7 @@ input,select,button{font:inherit;color:inherit;min-height:46px;border-radius:10p
 input:not([type=checkbox]),select{width:100%}
 input[type=checkbox]{min-height:0;width:20px;height:20px}
 button{cursor:pointer;background:var(--soft);border:0;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
 button.go{background:var(--route);color:#fff}
 :focus-visible{outline:3px solid #2a8fbd;outline-offset:2px}
 .row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1}.row>.fix{flex:none}
@@ -31,8 +32,10 @@ h2{font-size:17px;margin:14px 0 6px}
 #turn b{display:block;font-size:30px;line-height:1.1}#turn span{font-size:18px}
 .drive{display:flex;justify-content:space-between;align-items:center;gap:10px}.drive b{font-size:22px;display:block;line-height:1.2}
 .pin{background:var(--route);border:3px solid #fff;border-radius:50%;box-shadow:0 1px 5px #0008}
-.me svg{display:block;width:100%;height:100%;overflow:visible;transition:transform .35s linear;filter:drop-shadow(0 1px 3px #0009)}
-@media(prefers-reduced-motion:reduce){.me svg{transition:none}}
+.me>*{display:block;width:100%;height:100%;object-fit:contain;border-radius:4px;overflow:visible;transition:transform .35s linear;filter:drop-shadow(0 1px 3px #0009)}
+.leaflet-container .leaflet-marker-pane .me>img{width:100%;height:100%}
+@media(prefers-reduced-motion:reduce){.me>*{transition:none}}
+#prev{flex:none;width:76px;height:76px;padding:8px;border-radius:10px;background:var(--soft);display:grid;place-items:center}#prev>*{max-width:60px;max-height:60px;width:auto;height:60px}
 .bad{background:#ffcf33;color:#13242e;border:2px solid #13242e;border-radius:6px;font:700 15px/20px system-ui;text-align:center}
 dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(480px,94vw);max-height:88vh;overflow:auto;padding:18px}
 dialog label:not(.ck){display:block;margin-bottom:10px}dialog p{margin:4px 0 12px;color:var(--mut);font-size:15px}
@@ -64,6 +67,10 @@ dialog label:not(.ck){display:block;margin-bottom:10px}dialog p{margin:4px 0 12p
  <label>Prezzo (€ per litro, kg o kWh) <input id="price" type="number" inputmode="decimal" step="0.001" min="0"></label>
  <label>Pedaggio stimato (€ per km) <input id="toll" type="number" inputmode="decimal" step="0.001" min="0"></label>
  <p>Consumi iniziali: stime d’uso reale. Correggili con quelli della tua auto, restano salvati per ciascuna. Prezzi iniziali: medie self MIMIT del 24/12/2026 (rete stradale). Il pedaggio è una media indicativa: quello reale dipende da tratta e classe del veicolo.</p>
+ <h2>Segnaposto</h2>
+ <div class="row"><div id="prev"></div><label>Usa una tua immagine <input id="img" type="file" accept="image/*"></label></div>
+ <div class="row"><button type="button" id="imgr">Ruota di 90°</button><button type="button" id="imgx">Ripristina</button></div>
+ <p id="imgm" role="status">Meglio un PNG senza sfondo, visto dall’alto e con il muso verso l’alto. Resta solo in questo browser: non viene inviato né pubblicato.</p>
  <label class="ck"><input type="checkbox" id="voice"> Indicazioni vocali</label>
  <button class="go" style="width:100%">Salva</button>
 </form></dialog>
@@ -92,7 +99,7 @@ const gR=L.layerGroup().addTo(map),gI=L.layerGroup().addTo(map),gP=L.layerGroup(
 new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
 const icon=(c,s,h='')=>L.divIcon({className:c,iconSize:[s,s],html:h});
 /* Segnaposto: sportiva di fantasia vista dall'alto, muso verso nord */
-const AUTO=L.divIcon({className:'me',iconSize:[30,56],html:`<svg viewBox="0 0 60 112" aria-hidden="true">
+const SPORT=`<svg viewBox="0 0 60 112" aria-hidden="true">
 <g fill="#10181d"><rect x="3" y="17" width="10" height="21" rx="4"/><rect x="47" y="17" width="10" height="21" rx="4"/><rect x="2" y="74" width="11" height="23" rx="4"/><rect x="47" y="74" width="11" height="23" rx="4"/></g>
 <path d="M30 3 L45 9 Q53 15 52 30 L49 50 L54 72 Q56 96 48 107 L12 107 Q4 96 6 72 L11 50 L8 30 Q7 15 15 9Z" fill="#12a5b8" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
 <path d="M30 5 L36 8 L34 38 L26 38 L24 8Z" fill="#0b6f80"/>
@@ -100,10 +107,28 @@ const AUTO=L.divIcon({className:'me',iconSize:[30,56],html:`<svg viewBox="0 0 60
 <path d="M16 46 Q30 32 44 46 L41 56 Q30 50 19 56Z" fill="#13242e"/>
 <path d="M19 58 Q30 53 41 58 L40 74 L20 74Z" fill="#0e8b9c"/>
 <path d="M14 52 L17 58 L18 73 L13 70Z M46 52 L43 58 L42 73 L47 70Z M21 77 L39 77 L36 90 L24 90Z" fill="#13242e"/>
-<path d="M11 101 L22 101 L21 105 L14 105Z M49 101 L38 101 L39 105 L46 105Z" fill="#ff3b4e"/></svg>`});
+<path d="M11 101 L22 101 L21 105 L14 105Z M49 101 L38 101 L39 105 L46 105Z" fill="#ff3b4e"/></svg>`;
+let foto=null;try{const v=localStorage.getItem('nav-img');if(v?.startsWith('data:image/png;base64,'))foto=v}catch{}
+const segno=()=>{if(!foto)return L.divIcon({className:'me',iconSize:[30,56],html:SPORT});const m=new Image;m.alt='';m.src=foto;return L.divIcon({className:'me',iconSize:[56,56],html:m})};
+const carica=u=>new Promise((ok,no)=>{const m=new Image;m.onload=()=>ok(m);m.onerror=()=>no(Error('Immagine non leggibile. Prova con un PNG o un JPG.'));m.src=u});
+/* Toglie i margini trasparenti, riduce a 168 px e, se serve, ruota di 90 gradi */
+function prepara(m,ruota){
+ const k=Math.min(1,600/Math.max(m.width,m.height)),w=Math.max(1,Math.round(m.width*k)),h=Math.max(1,Math.round(m.height*k));
+ const a=Object.assign(document.createElement('canvas'),{width:w,height:h}),x=a.getContext('2d',{willReadFrequently:true});x.drawImage(m,0,0,w,h);
+ const d=x.getImageData(0,0,w,h).data;let l=w,t=h,R=-1,b=-1;
+ for(let i=3,n=0;i<d.length;i+=4,n++)if(d[i]>12){const X=n%w,Y=(n/w)|0;if(X<l)l=X;if(X>R)R=X;if(Y<t)t=Y;if(Y>b)b=Y}
+ if(R<0)throw Error('L’immagine è completamente trasparente.');
+ const sw=R-l+1,sh=b-t+1,z=Math.min(1,168/Math.max(sw,sh)),dw=Math.max(1,Math.round(sw*z)),dh=Math.max(1,Math.round(sh*z));
+ const c=Object.assign(document.createElement('canvas'),ruota?{width:dh,height:dw}:{width:dw,height:dh}),y=c.getContext('2d');
+ if(ruota){y.translate(dh,0);y.rotate(Math.PI/2)}
+ y.drawImage(a,l,t,sw,sh,0,0,dw,dh);return c.toDataURL('image/png')}
+function mostraFoto(t){const p=$('prev');if(foto){const m=new Image;m.alt='Segnaposto attuale';m.src=foto;p.replaceChildren(m)}else p.innerHTML=SPORT;
+ $('imgr').disabled=$('imgx').disabled=!foto;if(t)$('imgm').textContent=t}
+function salvaFoto(v,t){foto=v;let ok=true;try{v?localStorage.setItem('nav-img',v):localStorage.removeItem('nav-img')}catch{ok=false}
+ mostraFoto(ok?t:'Immagine attiva solo fino alla chiusura della pagina: il browser non permette di salvarla.')}
 const rotta=(a,b)=>Math.atan2((b[1]-a[1])*Math.cos(a[0]*rad),b[0]-a[0])/rad;
 function gira(n,g){if(!Number.isFinite(g))return;n.ang=n.ang==null?g:n.ang+((g-n.ang)%360+540)%360-180;
- const v=n.me?.getElement()?.querySelector('svg');if(v)v.style.transform='rotate('+n.ang.toFixed(1)+'deg)'}
+ const v=n.me?.getElement()?.firstElementChild;if(v)v.style.transform='rotate('+n.ang.toFixed(1)+'deg)'}
 const say=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'err':''};
 const el=(t,txt,c)=>{const n=document.createElement(t);if(txt!=null)n.textContent=txt;if(c)n.className=c;return n};
 const km=m=>m<1000?Math.max(0,Math.round(m/10)*10)+' m':(m/1000).toLocaleString('it',{maximumFractionDigits:m<1e5?1:0})+' km';
@@ -128,7 +153,7 @@ async function geocode(q){
   return j.results.map(r=>({p:[r.position.lat,r.position.lon],n:(r.poi?r.poi.name+', ':'')+r.address.freeformAddress}))}
  const j=await get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=it&q='+encodeURIComponent(q));
  return j.map(r=>({p:[+r.lat,+r.lon],n:r.display_name}))}
-const locate=()=>new Promise((ok,no)=>{const e=()=>no(Error('Posizione non disponibile: consenti il GPS oppure scrivi la partenza. Serve un indirizzo https.'));
+const locate=()=>new Promise((ok,no)=>{const e=()=>no(Error('Posizione non disponibile: consenti il GPS nelle autorizzazioni del sito e del telefono, oppure scrivi la partenza.'));
  if(!navigator.geolocation)return e();navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),e,{enableHighAccuracy:true,timeout:15000})});
 function choose(list){return new Promise(ok=>{$('choices').replaceChildren(...list.map(x=>{const b=el('button',x.n);b.type='button';b.onclick=()=>{$('choices').replaceChildren();ok(x)};return b}))})}
 async function resolve(id,old,my){
@@ -250,7 +275,7 @@ function begin(simOn){
  if(simOn){let at=0;const v=Math.max(15,r.total/90);nav.timer=setInterval(()=>{at=Math.min(r.total,at+v/2);let i=r.cum.findIndex(c=>c>=at);i=Math.max(1,i);const a=r.pts[i-1],b=r.pts[i],t=(at-r.cum[i-1])/(r.cum[i]-r.cum[i-1]||1);
    fix([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])],5)},500)}
  else{if(!navigator.geolocation){end();return say('GPS non disponibile in questo browser.',true)}
-  nav.watch=navigator.geolocation.watchPosition(p=>fix([p.coords.latitude,p.coords.longitude],p.coords.accuracy,p.coords.speed>1?p.coords.heading:null),e=>{if(e.code===1){end();say('Permesso GPS negato. Attivalo nelle impostazioni del browser (serve https).',true)}else say('Segnale GPS assente…',true)},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});wake()}}
+  nav.watch=navigator.geolocation.watchPosition(p=>fix([p.coords.latitude,p.coords.longitude],p.coords.accuracy,p.coords.speed>1?p.coords.heading:null),e=>{if(e.code===1){end();say('Permesso GPS negato. Attivalo nelle autorizzazioni del sito e del telefono.',true)}else say('Segnale GPS assente…',true)},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});wake()}}
 function end(m){if(!nav)return;clearInterval(nav.timer);if(nav.watch!=null)navigator.geolocation.clearWatch(nav.watch);nav.wake?.release?.();nav=null;
  for(const k of['plan','routes','acts','incs'])$(k).hidden=false;$('turn').hidden=$('driving').hidden=true;draw();cards();drawInc();say(m||'')}
 function fix(p,acc,hd){
@@ -261,7 +286,7 @@ function fix(p,acc,hd){
  n.first=false;const off=q.d>Math.max(50,acc*1.5);
  if(!off){n.i=q.i;n.off=0}else n.off++;
  const pos=off?p:q.p;
- if(!n.me)n.me=L.marker(pos,{icon:AUTO,zIndexOffset:999}).addTo(gP);else n.me.setLatLng(pos);
+ if(!n.me)n.me=L.marker(pos,{icon:segno(),zIndexOffset:999}).addTo(gP);else n.me.setLatLng(pos);
  if(off){if(hd!=null)gira(n,hd);else if(n.prev&&dist(n.prev,p)>8)gira(n,rotta(n.prev,p))}
  else{let j=q.i+1;while(j<r.pts.length-1&&r.cum[j]<q.at+12)j++;if(r.cum[j]>q.at)gira(n,rotta(q.p,r.pts[j]))}
  if(!n.prev||dist(n.prev,p)>8)n.prev=p;
@@ -287,7 +312,11 @@ $('plan').onsubmit=e=>{e.preventDefault();document.activeElement?.blur();plan()}
 $('start').onclick=()=>{if(routes[sel])begin(false)};$('sim').onclick=()=>{if(routes[sel])begin(true)};$('stop').onclick=()=>end();
 map.on('dragstart',()=>{if(nav){nav.follow=false;clearTimeout(nav.ft);const n=nav;n.ft=setTimeout(()=>n.follow=true,8000)}});
 map.on('contextmenu',e=>{if(nav)return;to={p:[e.latlng.lat,e.latlng.lng],n:e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)};$('to').value=to.n;plan()});
-$('set').onclick=()=>{const a=auto();$('carh').textContent='Costi: '+a.n;$('fuell').hidden=!!CARS[cfg.car];for(const k of['fuel','cons','price'])$(k).value=a[k];for(const k of['key','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;$('dlg').showModal()};
+$('set').onclick=()=>{const a=auto();$('carh').textContent='Costi: '+a.n;$('fuell').hidden=!!CARS[cfg.car];for(const k of['fuel','cons','price'])$(k).value=a[k];for(const k of['key','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;mostraFoto();$('dlg').showModal()};
+$('img').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f);
+ try{salvaFoto(prepara(await carica(u)),'Immagine salvata in questo browser. Se il muso non è in alto, usa “Ruota di 90°”.')}catch(x){mostraFoto(x.message)}finally{URL.revokeObjectURL(u)}};
+$('imgr').onclick=async()=>{if(foto)try{salvaFoto(prepara(await carica(foto),true),'Immagine ruotata.')}catch(x){mostraFoto(x.message)}};
+$('imgx').onclick=()=>salvaFoto(null,'Ripristinata l’auto originale.');
 $('car').onchange=e=>{cfg.car=e.target.value;store();cards()};
 $('fuel').onchange=e=>{$('price').value=PRICE[e.target.value]};
 $('dlg').querySelector('form').onsubmit=()=>{const old=cfg.key;const cons=+$('cons').value||0,price=+$('price').value||0;
