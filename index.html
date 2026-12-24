@@ -43,6 +43,7 @@ dialog label:not(.ck){display:block;margin-bottom:10px}dialog p{margin:4px 0 12p
  <form id="plan">
   <div class="row"><input id="from" aria-label="Partenza" placeholder="Partenza: la mia posizione" autocomplete="off"><button type="button" id="set" class="fix">Opzioni</button></div>
   <div class="row"><input id="to" aria-label="Destinazione" placeholder="Destinazione" autocomplete="off"><button class="go fix">Calcola</button></div>
+  <div class="row"><select id="car" aria-label="Auto"></select></div>
   <label class="ck"><input type="checkbox" id="notoll"> Evita pedaggi</label>
  </form>
  <p id="msg" role="status"></p>
@@ -56,12 +57,12 @@ dialog label:not(.ck){display:block;margin-bottom:10px}dialog p{margin:4px 0 12p
  <h2>Traffico e incidenti</h2>
  <label>Chiave API TomTom <input id="key" type="password" autocomplete="off"></label>
  <p>Si crea gratis su developer.tomtom.com. Resta salvata solo in questo browser. Senza chiave funzionano mappa, tragitti e costi, ma non traffico, incidenti ed “Evita pedaggi”.</p>
- <h2>Costi della tua auto</h2>
- <label>Alimentazione <select id="fuel"><option value="b">Benzina</option><option value="g">Gasolio</option><option value="x">Altro (GPL, metano, elettrica)</option></select></label>
+ <h2 id="carh"></h2>
+ <label id="fuell">Alimentazione <select id="fuel"><option value="b">Benzina</option><option value="g">Gasolio</option><option value="x">Altro (GPL, metano, elettrica)</option></select></label>
  <label>Consumo (litri, kg o kWh per 100 km) <input id="cons" type="number" inputmode="decimal" step="0.1" min="0"></label>
  <label>Prezzo (€ per litro, kg o kWh) <input id="price" type="number" inputmode="decimal" step="0.001" min="0"></label>
  <label>Pedaggio stimato (€ per km) <input id="toll" type="number" inputmode="decimal" step="0.001" min="0"></label>
- <p>Prezzi iniziali: medie self MIMIT del 24/12/2026 (rete stradale). Il pedaggio è una media indicativa: quello reale dipende da tratta e classe del veicolo.</p>
+ <p>Consumi iniziali: stime d’uso reale. Correggili con quelli della tua auto, restano salvati per ciascuna. Prezzi iniziali: medie self MIMIT del 24/12/2026 (rete stradale). Il pedaggio è una media indicativa: quello reale dipende da tratta e classe del veicolo.</p>
  <label class="ck"><input type="checkbox" id="voice"> Indicazioni vocali</label>
  <button class="go" style="width:100%">Salva</button>
 </form></dialog>
@@ -70,8 +71,18 @@ dialog label:not(.ck){display:block;margin-bottom:10px}dialog p{margin:4px 0 12p
 {
 const $=i=>document.getElementById(i);
 const PRICE={b:1.865,g:2.123,x:''};
-let cfg={key:'',fuel:'b',cons:6.5,price:1.865,toll:0.09,voice:true};
+const CARS={
+ passat:{n:'Passat',d:'2.0 TDI 190 CV AWD DSG, 2019',cons:7.0},
+ golf:{n:'Golf',d:'2.0 TDI 150 CV AWD manuale, 2016',cons:6.2},
+ polo:{n:'Polo',d:'1.4 TDI 75 CV FWD manuale, 2015',cons:4.8}};
+/* fuel, cons e price valgono per "Altra auto"; le auto in CARS sono tutte a gasolio */
+let cfg={car:'passat',carCons:{},diesel:PRICE.g,key:'',fuel:'b',cons:6.5,price:1.865,toll:0.09,voice:true};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('nav-cfg')||'{}'))}catch{}
+if(cfg.car!=='altra'&&!CARS[cfg.car])cfg.car='passat';
+const auto=()=>CARS[cfg.car]?{n:CARS[cfg.car].n,fuel:'g',cons:cfg.carCons[cfg.car]??CARS[cfg.car].cons,price:cfg.diesel}:{n:'Altra auto',fuel:cfg.fuel,cons:cfg.cons,price:cfg.price};
+const store=()=>{try{localStorage.setItem('nav-cfg',JSON.stringify(cfg))}catch{}};
+for(const [k,c] of Object.entries(CARS))$('car').add(new Option(c.n+' · '+c.d,k));
+$('car').add(new Option('Altra auto','altra'));$('car').value=cfg.car;
 let from=null,to=null,routes=[],sel=0,incidents=[],nav=null,job=0,flow=null;
 const map=L.map('map',{zoomControl:false}).setView([44.4949,11.3426],12);
 L.control.zoom({position:'topright'}).addTo(map);
@@ -154,7 +165,7 @@ function phrase(s){const m=s.maneuver,on=s.name||s.ref?' '+(s.name||s.ref):'',su
  if(m.type==='fork')return'Al bivio tieni '+(/left/.test(m.modifier)?'la sinistra':/right/.test(m.modifier)?'la destra':'il centro')+su;
  if(m.type==='new name'||m.modifier==='straight'||!d)return'Prosegui dritto'+su;
  return'Svolta '+d+su}
-const cost=r=>({f:r.len/1e5*cfg.cons*cfg.price,t:r.toll/1000*cfg.toll});
+const cost=r=>({f:r.len/1e5*auto().cons*auto().price,t:r.toll/1000*cfg.toll});
 
 /* Incidenti lungo il percorso */
 const CAT={0:'Segnalazione',1:'Incidente',2:'Nebbia',3:'Condizioni pericolose',4:'Pioggia',5:'Ghiaccio',6:'Coda',7:'Corsia chiusa',8:'Strada chiusa',9:'Lavori',10:'Vento forte',11:'Allagamento',14:'Veicolo in panne'};
@@ -259,10 +270,12 @@ $('plan').onsubmit=e=>{e.preventDefault();document.activeElement?.blur();plan()}
 $('start').onclick=()=>{if(routes[sel])begin(false)};$('sim').onclick=()=>{if(routes[sel])begin(true)};$('stop').onclick=()=>end();
 map.on('dragstart',()=>{if(nav){nav.follow=false;clearTimeout(nav.ft);const n=nav;n.ft=setTimeout(()=>n.follow=true,8000)}});
 map.on('contextmenu',e=>{if(nav)return;to={p:[e.latlng.lat,e.latlng.lng],n:e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)};$('to').value=to.n;plan()});
-$('set').onclick=()=>{for(const k of['key','fuel','cons','price','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;$('dlg').showModal()};
+$('set').onclick=()=>{const a=auto();$('carh').textContent='Costi: '+a.n;$('fuell').hidden=!!CARS[cfg.car];for(const k of['fuel','cons','price'])$(k).value=a[k];for(const k of['key','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;$('dlg').showModal()};
+$('car').onchange=e=>{cfg.car=e.target.value;store();cards()};
 $('fuel').onchange=e=>{$('price').value=PRICE[e.target.value]};
-$('dlg').querySelector('form').onsubmit=()=>{const old=cfg.key;cfg={key:$('key').value.trim(),fuel:$('fuel').value,cons:+$('cons').value||0,price:+$('price').value||0,toll:+$('toll').value||0,voice:$('voice').checked};
- try{localStorage.setItem('nav-cfg',JSON.stringify(cfg))}catch{}
+$('dlg').querySelector('form').onsubmit=()=>{const old=cfg.key;const cons=+$('cons').value||0,price=+$('price').value||0;
+ if(CARS[cfg.car]){cfg.carCons[cfg.car]=cons;cfg.diesel=price}else Object.assign(cfg,{fuel:$('fuel').value,cons,price});
+ Object.assign(cfg,{key:$('key').value.trim(),toll:+$('toll').value||0,voice:$('voice').checked});store();
  if(cfg.key!==old){trafficLayer();if(routes.length)plan()}else cards()};
 }
 </script></body></html>
