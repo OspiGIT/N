@@ -1,0 +1,5 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Calcolo temporaneo</title><textarea id="c" aria-label="codice" style="width:98%;height:120px"></textarea><button id="b">Esegui</button><pre id="o" style="white-space:pre-wrap;font:12px monospace"></pre><script>
+const o=document.getElementById('o'),S=window.S={},log=(...a)=>{o.textContent+=a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ')+'\n'},pausa=t=>new Promise(r=>setTimeout(r,t));
+async function op(q,n=12){for(let i=0;i<n;i++){try{const x=await fetch('https://overpass.private.coffee/api/interpreter',{method:'POST',body:new URLSearchParams({data:q})});if(x.ok){const j=await x.json();if(!/error/i.test(j.remark||''))return j.elements;log('nota',j.remark)}}catch(e){}await pausa(3000+i*1500)}throw Error('overpass non risponde')}
+document.getElementById('b').onclick=async()=>{o.textContent='';try{await (Object.getPrototypeOf(async()=>{}).constructor)('S','log','op','pausa',document.getElementById('c').value)(S,log,op,pausa)}catch(e){log('ERRORE',String(e),e.stack||'')}log('FINITO')};
+</script>
