@@ -84,6 +84,7 @@ label.ck{display:flex;align-items:center;gap:10px;min-height:46px}input[type=che
 .bdg .lim{position:absolute;right:-13px;bottom:-11px;width:27px;height:27px;border-width:3px;font-size:11px}
 .maplibregl-popup-content button{margin-top:8px;min-height:40px}
 .fint{background:#6d28d9;color:#fff;border:2px solid #fff;border-radius:12px;padding:2px 9px;font-weight:700;font-size:13px;white-space:nowrap;box-shadow:0 2px 6px #0007}
+.lontano .fint,.lontano .bdg.tb{display:none}
 #prog s.tt{top:0;height:8px;margin:0;border:0;border-radius:0;background:#8b45f0}
 #avv .male{color:var(--err);font-weight:700}
 /* segnaposti */
@@ -158,7 +159,7 @@ dialog label:not(.ck){display:block;margin-bottom:12px}dialog p{margin:4px 0 12p
  <label>Pedaggio stimato (€ per km) <input id="toll" type="number" inputmode="decimal" step="0.001" min="0"></label>
  <p>Consumi iniziali: stime d’uso reale. Correggili con quelli della tua auto, restano salvati per ciascuna. Prezzi iniziali: medie self MIMIT del 24/12/2026 (rete stradale). Il pedaggio è una media indicativa: quello reale dipende da tratta e classe del veicolo.</p>
  <h2>Autovelox e controlli</h2>
- <p>Autovelox fissi e Tutor vengono da OpenStreetMap: l’elenco è incompleto e può contenere postazioni spente o rimosse, quindi rispetta sempre i limiti. L’elenco ufficiale è su <a href="https://velox.mit.gov.it/dispositivi" target="_blank" rel="noopener" style="color:inherit">velox.mit.gov.it</a>. All’estero disattivali: in alcuni paesi questi avvisi sono vietati.</p>
+ <p><span id="tn">I Tutor sulle autostrade vengono dall’elenco di Autostrade per l’Italia.</span> Inizio e fine sono ricavati dai chilometri, con uno scarto tipico di 100-300 m. Gli autovelox fissi vengono da OpenStreetMap: l’elenco è incompleto e può contenere postazioni spente o rimosse. Rispetta sempre i limiti. L’elenco ufficiale è su <a href="https://velox.mit.gov.it/dispositivi" target="_blank" rel="noopener" style="color:inherit">velox.mit.gov.it</a>. All’estero disattivali: in alcuni paesi questi avvisi sono vietati.</p>
  <div class="row" style="align-items:center"><span id="zn"></span><button type="button" id="zx">Cancella le zone</button></div>
  <h2>Segnaposto</h2>
  <div class="row"><div id="prev"></div><label>Usa una tua immagine <input id="img" type="file" accept="image/*"></label></div>
@@ -275,6 +276,7 @@ map.on('error',e=>{if(e.sourceId==='sat'&&[401,403].includes(e.error?.status)&&c
  else if(e.sourceId==='sat'&&e.error?.status===429&&!avvisato){avvisato=true;say('Limite di immagini satellitari raggiunto: usa la mappa Giorno o Notte.',true)}});
 function sync(){for(const k in dati)map.getSource(k)?.setData(dati[k])}
 map.on('style.load',sync);
+const lontano=()=>map.getContainer().classList.toggle('lontano',map.getZoom()<9.5);map.on('zoom',lontano);lontano();
 function applica(){store();map.setStyle(stile());temi()}
 function badgeVx(x,t='span'){const b=el(t,null,'bdg');b.style.background=x.v==='zona'?'#5b3fa8':'#13242e';b.innerHTML='<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+IN.velox+'</svg>';if(x.max)b.append(limite(x.max));return b}
 function temi(){$('vx').checked=cfg.velox;const n=cfg.mappa==='notte';document.documentElement.dataset.tema=n?'notte':'chiaro';document.querySelector('meta[name=theme-color]').content=n?'#0e161b':'#ffffff';for(const b of document.querySelectorAll('[data-m]'))b.setAttribute('aria-pressed',b.dataset.m===cfg.mappa);$('traf').checked=cfg.traf&&!!cfg.key}
@@ -455,6 +457,13 @@ function scarica(ids){const f=async()=>{const m=ids.filter(k=>!(celle[k]?.t>Date
      const x=[e.id,md,v,p(a||(md&&di[0])),p(b||(md&&di.length>1&&di.at(-1))),di.map(z=>[z.ref,z.lat,z.lon])],k0=x[5][0]||x[3]&&[0,...x[3]];if(k0){const k=cella(k0[1],k0[2]);(celle[k]||celle[g[0]]).r.push(x)}}}
    salvaCelle()}};
  return coda=coda.catch(()=>{}).then(f)}
+/* Tutor autostradali: elenco ufficiale delle tratte, posizioni ricavate dai chilometri (tutor.json) */
+let TUT=null;const tutPronto=fetch('tutor.json').then(x=>x.ok?x.json():Promise.reject()).then(j=>{TUT=j;if(routes.length){drawInc();if(nav)tacche()}}).catch(()=>{TUT={tratte:[]}});
+function tutorSu(r){if(!TUT)return[];if(r.tut)return r.tut;
+ let a=90,b=-90,c=180,d=-180;for(const p of r.pts){a=Math.min(a,p[0]);b=Math.max(b,p[0]);c=Math.min(c,p[1]);d=Math.max(d,p[1])}
+ return r.tut=TUT.tratte.flatMap(([aut,da,al,y1,x1,y2,x2,lim,len])=>{if(y1<a-.01||y1>b+.01||x1<c-.01||x1>d+.01||y2<a-.01||y2>b+.01||x2<c-.01||x2>d+.01)return[];
+  const p=[y1,x1],f=[y2,x2],A=project(r,p),B=project(r,f),L=B.at-A.at;if(A.d>60||B.d>60||L<=0||Math.abs(L-len*1000)>Math.max(700,len*120))return[];
+  return[{v:'tutor',id:aut+da+al,at:A.at,end:B.at,p,pf:f,max:lim,name:'Tutor '+aut,desc:da+' → '+al+' · velocità media per '+km(L)}]})}
 const scarto=(a,b)=>Math.abs(((a-b)%360+540)%360-180);
 const versoIn=(r,q)=>rotta(r.pts[q.i],r.pts[q.i+1]);
 function zoneSu(r){return zone.flatMap((z,i)=>{const q=project(r,z.p);if(q.d>60||(z.g!=null&&scarto(z.g,versoIn(r,q))>70))return[];const f=z.g1.length>1;
@@ -474,7 +483,7 @@ async function loadVelox(r){
   metti([la,lo],v||x?.v||0)}
  for(const [id,x] of rel)if(x.ok&&x.d&&!N.has(id))metti([x.d[1],x.d[2]],x.v);
  out.sort((a,b)=>a.at-b.at);out.manca=manca;return out}
-function tuttiVx(){const r=nav?.r||routes[sel];if(!cfg.velox||!r)return[];const l=[...(velox||[]),...zoneSu(r)],t=nav?.tut?.x;
+function tuttiVx(){const r=nav?.r||routes[sel];if(!cfg.velox||!r)return[];const uff=tutorSu(r),l=[...uff,...(velox||[]).filter(x=>!x.end||!uff.some(u=>u.at<x.end&&x.at<u.end)),...zoneSu(r)],t=nav?.tut?.x;
  /* Dopo un ricalcolo a metà tratto l'inizio è ormai alle spalle: il Tutor in corso resta attivo fino alla fine */
  if(t&&!l.some(x=>x.id===t.id)){const q=project(r,t.pf);if(q.d<80)l.push({...t,at:0,end:q.at})}
  return l.sort((a,b)=>a.at-b.at)}
@@ -505,7 +514,7 @@ function drawInc(){
  const segna=(x,e,dett,extra)=>{const pop=el('div');pop.append(el('b',x.name),el('div',dett));if(extra)pop.append(extra);e.setAttribute('aria-label',x.name);
   badges.push(new maplibregl.Marker({element:e}).setLngLat(ll(x.p)).setPopup(new maplibregl.Popup({offset:22}).setDOMContent(pop)).addTo(map))};
  for(const x of tt)if(!tt.some(y=>y!==x&&Math.abs(y.at-x.end)<300)){const e=el('div','Fine Tutor','fint');badges.push(new maplibregl.Marker({element:e}).setLngLat(ll(tratto(rr,x.end-1,x.end).at(-1))).addTo(map))}
- for(const x of vx){if(x.end&&x.at===0&&nav)continue;const e=badgeVx(x,'button');let del=null;if(x.z){del=el('button','Rimuovi');del.onclick=()=>{zone=zone.filter(z=>z!==x.z);salvaZone();drawInc();if(nav)tacche()}}segna(x,e,x.desc+(x.max?', limite '+x.max+' km/h':''),del)}
+ for(const x of vx){if(x.end&&x.at===0&&nav)continue;const e=badgeVx(x,'button');if(x.end)e.classList.add('tb');let del=null;if(x.z){del=el('button','Rimuovi');del.onclick=()=>{zone=zone.filter(z=>z!==x.z);salvaZone();drawInc();if(nav)tacche()}}segna(x,e,x.desc+(x.max?', limite '+x.max+' km/h':''),del)}
  box.append(el('h2','Sul percorso'));const nota=t=>box.append(el('p',t,'nota'));
  if(cfg.velox&&velox===null)nota('Autovelox: archivio occupato, riprovo da solo. Il percorso potrebbe averne.');
  if(cfg.velox&&velox?.manca)nota('Autovelox: elenco parziale per questo percorso.');
@@ -695,7 +704,7 @@ $('traf').onchange=e=>{if(!cfg.key){e.target.checked=false;livelli(false);say('I
 for(const t of['dragstart','zoomstart','rotatestart','pitchstart'])map.on(t,e=>{if(nav&&e.originalEvent)libera()});
 map.on('click',e=>{if(nav||!map.getLayer('alt'))return;const b=[[e.point.x-12,e.point.y-12],[e.point.x+12,e.point.y+12]],f=map.queryRenderedFeatures(b,{layers:['alt']})[0];if(f)pick(f.properties.i)});
 map.on('contextmenu',e=>{if(nav)return;to={p:[e.lngLat.lat,e.lngLat.lng],n:e.lngLat.lat.toFixed(5)+', '+e.lngLat.lng.toFixed(5)};$('to').value=to.n;plan()});
-$('set').onclick=()=>{const a=auto();$('carh').textContent='Costi: '+a.n;$('fuell').hidden=!!CARS[cfg.car];for(const k of['fuel','cons','price'])$(k).value=a[k];for(const k of['key','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;mostraFoto();zoneUI();$('dlg').showModal()};
+$('set').onclick=()=>{const a=auto();$('carh').textContent='Costi: '+a.n;$('fuell').hidden=!!CARS[cfg.car];for(const k of['fuel','cons','price'])$(k).value=a[k];for(const k of['key','toll'])$(k).value=cfg[k];$('voice').checked=cfg.voice;mostraFoto();zoneUI();if(TUT?.tratte.length)$('tn').textContent='Tutor: '+TUT.tratte.length+' tratte dall’elenco di Autostrade per l’Italia, aggiornato al '+TUT.data+'.';$('dlg').showModal()};
 $('img').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f);
  try{salvaFoto(prepara(await carica(u)),'Immagine salvata in questo browser. Se il muso non è in alto, usa “Ruota di 90°”.')}catch(x){mostraFoto(x.message)}finally{URL.revokeObjectURL(u)}};
 $('imgr').onclick=async()=>{if(foto)try{salvaFoto(prepara(await carica(foto),true),'Immagine ruotata.')}catch(x){mostraFoto(x.message)}};
